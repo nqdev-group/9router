@@ -899,8 +899,19 @@ function collectPanel(calls, { minPanel, stragglerGraceMs, panelHardTimeoutMs })
  * @param {Object} [options.tuning] - Override FUSION_DEFAULTS (minPanel, grace, timeout)
  * @returns {Promise<Response>}
  */
-export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning }) {
-  const panel = Array.isArray(models) ? models.filter(Boolean) : [];
+export async function handleFusionChat({ body, models, handleSingleModel, log, comboName, judgeModel, tuning, modelCooldown = null }) {
+  let panel = Array.isArray(models) ? models.filter(Boolean) : [];
+  // Model cooldown filter for fusion panel (per owner decision: apply cooldown to fusion).
+  // Fail-open: never empties the panel if every model is cooling down.
+  if (modelCooldown?.enabled && panel.length > 0) {
+    const { filterSkippedComboModels } = await import("@9router/model-combo-cooldown");
+    const filtered = filterSkippedComboModels(comboName, panel);
+    if (filtered.length !== panel.length && filtered.length > 0) {
+      const skipped = panel.filter((m) => !filtered.includes(m));
+      log.info("FUSION", `cooldown: skip [${skipped.join(", ")}] (recent failure in combo "${comboName}")`);
+      panel = filtered;
+    }
+  }
   if (panel.length === 0) {
     return new Response(
       JSON.stringify({ error: { message: "Fusion combo has no models" } }),
@@ -945,7 +956,7 @@ export async function handleFusionChat({ body, models, handleSingleModel, log, c
     if (!res) { log.warn("FUSION", `Panel ${model} dropped (straggler/timeout)`); continue; }
     if (res.__timeout) { log.warn("FUSION", `Panel ${model} timed out`); continue; }
     if (res.__error) { log.warn("FUSION", `Panel ${model} threw`, { error: res.__error?.message || String(res.__error) }); continue; }
-    if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); continue; }
+    if (!res.ok) { log.warn("FUSION", `Panel ${model} failed`, { status: res.status }); if (modelCooldown?.enabled) { const { markComboModelFailed } = await import("@9router/model-combo-cooldown"); markComboModelFailed(comboName, model, modelCooldown.ttlMs); } continue; }
     try {
       const json = await res.clone().json();
       const text = extractPanelText(json);

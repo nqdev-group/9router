@@ -3,5 +3,10 @@
   "instructions": [
     ".opencode/instruction.md",
     "CLAUDE.md"
-  ]
+  ],
+  "skills": {
+    "paths": [
+      ".claude/skills"
+    ]
+  }
 }

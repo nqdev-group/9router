@@ -324,12 +324,16 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
     }
   } else if (tokenSaverEnabled && headroomEnabled) log?.warn?.("HEADROOM", `skipped: ${headroomDiagnostics.reason || "compression unavailable"}${headroomDiagnostics.endpoint ? ` (${headroomDiagnostics.endpoint})` : ""}`);
 
-  // Privacy: mask sensitive data before dispatch to provider
-  const privacyEngine = new PrivacyEngine({
-    enabled: privacyEnabled,
-    customKeywords: Array.isArray(privacyCustomKeywords) ? privacyCustomKeywords : [],
-  });
-  translatedBody = privacyEngine.process(translatedBody);
+  // Privacy: mask sensitive data before dispatch to provider (fail-open)
+  try {
+    const privacyEngine = new PrivacyEngine({
+      enabled: privacyEnabled,
+      customKeywords: Array.isArray(privacyCustomKeywords) ? privacyCustomKeywords : [],
+    });
+    translatedBody = privacyEngine.process(translatedBody);
+  } catch (e) {
+    log?.warn?.("PRIVACY", `privacy engine error: ${e.message}`);
+  }
 
   // CMEM: inject relevant memory context before dispatch
   let cmemInjectedCount = 0;
@@ -583,6 +587,9 @@ export async function handleChatCore({ body, modelInfo, credentials, log, onCred
 
   const sharedCtx = { provider, model, body, stream, translatedBody, finalBody, requestStartTime, connectionId, apiKey, clientRawRequest, onRequestSuccess, pxpipe: pxpipeSummary, reqTag, log, rtkStats: rtkStats, cmemEnabled: cmemEnabled, cmemConfig: cmemConfig, db: db };
   const cmemCapture = cmemEnabled && db ? new CmemEngine({ enabled: true, config: cmemConfig, db }) : null;
+  if (cmemCapture) {
+    try { await cmemCapture.init(); } catch (e) { log?.warn?.("CMEM", `capture init error: ${e.message}`); }
+  }
   const appendLog = (extra) => appendRequestLog({ model, provider, connectionId, ...extra }).catch(() => { });
   const trackDone = () => trackPendingRequest(model, provider, connectionId, false);
 

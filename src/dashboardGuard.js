@@ -161,6 +161,9 @@ async function hasValidApiKey(request) {
 async function canAccessPublicLlmApi(request) {
   if (isLocalRequest(request)) return true;
   if (await hasValidCliToken(request)) return true;
+  // When REQUIRE_API_KEY is not explicitly enabled, allow non-local requests
+  // without an API key (matches documented default behavior).
+  if (process.env.REQUIRE_API_KEY !== "true") return true;
   return await hasValidApiKey(request);
 }
 
